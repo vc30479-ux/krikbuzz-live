@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Krikbuzz Live</title>
+<style>
+:root{color-scheme:light dark;--g:#0d5c46;--y:#ffd23f}body{font:16px system-ui,sans-serif;max-width:32rem;margin:auto;padding:0 1rem 2rem}
+header{position:sticky;top:0;background:var(--g);color:#fff;margin:0 -1rem;padding:1rem}#score{font-size:3rem;font-weight:800;color:var(--y)}
+input,select,button{font:inherit;padding:.6rem;margin:.2rem 0}button{background:var(--g);color:#fff;border:0;border-radius:.3rem}
+:focus-visible{outline:3px solid var(--y)}ul{list-style:none;padding:0;max-height:16rem;overflow:auto}li{padding:.4rem 0;border-bottom:1px solid #8884}
+</style>
+<header><div id="score" role="status">Loading…</div><div id="info"></div></header>
+<p id="msg" role="alert"></p>
+<form id="authf"><h2>Log in to play</h2>
+<input id="name" aria-label="Name (sign up only)" placeholder="Name (sign up only)"><input id="email" type="email" aria-label="Email" placeholder="Email" required><input id="pw" type="password" aria-label="Password" placeholder="Password" required>
+<button value="login">Log in</button> <button value="signup">Sign up</button></form>
+<h2>Predict the next over</h2><p id="slot"></p><div><button data-b="0-5">0–5 runs</button> <button data-b="6-10">6–10 runs</button> <button data-b="11+">11+ runs</button></div>
+<h2>Ball by ball</h2><ul id="feed"><li>Waiting for the next ball</li></ul>
+<h2>Leaderboard</h2><ol id="board"></ol>
+<h2>Ask the match</h2><form id="askf"><input id="question" aria-label="Question" placeholder="Who is the top scorer?" required> <button>Ask</button></form><p id="answer" aria-live="polite"></p>
+<h2>Fan chat</h2><ul id="chat" aria-live="polite"></ul><form id="chatf"><input id="text" aria-label="Message" maxlength="200" required> <button>Send</button></form>
+<script>
+const $=id=>document.getElementById(id),base='/api/matches/demo';let token=sessionStorage.t,seq,slot;
+async function api(url,body){const r=await fetch(url,body&&{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+const li=t=>Object.assign(document.createElement('li'),{textContent:t});
+const run=fn=>async e=>{e.preventDefault();$('msg').textContent='';try{await fn(e)}catch(x){$('msg').textContent=x.message}};
+async function next(){slot=(await api('/api/matches')).matches[0].next;$('slot').textContent=`Innings ${slot.innings}, over ${slot.over}`}
+async function board(){const {leaderboard:l}=await api(base+'/leaderboard');$('board').replaceChildren(...(l.length?l.map(x=>li(`${x.name}: ${x.points}`)):[li('No points yet. Make a prediction.')]))}
+const label=b=>`${b.over-1}.${b.ballInOver} ${b.wicket?'Wicket':b.extra||b.batRuns+' run(s)'}`;
+function connect(){const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${seq}`);
+ws.onmessage=e=>{const m=JSON.parse(e.data);
+if(m.type==='ball'){if(m.seq<=seq)return;seq=m.seq;$('score').textContent=`${m.runs}/${m.wickets}`;$('info').textContent=`${m.innings===1?'Mumbai':'Chennai'}, ${m.overs} overs, run rate ${m.runRate}`;
+const item=li(label(m)+(m.commentary?'. '+m.commentary:''));item.id='b'+m.seq;if(!$('feed').querySelector('[id]'))$('feed').replaceChildren();$('feed').prepend(item);while($('feed').children.length>60)$('feed').lastChild.remove();next()}
+if(m.type==='commentary'){const i=$('b'+m.seq);if(i)i.textContent=i.textContent.split('. ')[0]+'. '+m.text}
+if(m.type==='chat'){$('chat').append(li(`${m.name}: ${m.text}`));$('chat').scrollTop=1e9}
+if(m.type==='leaderboard')board()};
+ws.onopen=()=>$('msg').textContent='';ws.onclose=()=>{$('msg').textContent='Connection lost. Reconnecting…';setTimeout(connect,1000)}}
+$('authf').onsubmit=run(async e=>{const d=await api('/api/auth/'+e.submitter.value,{name:$('name').value,email:$('email').value,password:$('pw').value});token=sessionStorage.t=d.token;$('authf').hidden=true});
+$('authf').hidden=!!token;
+document.querySelectorAll('[data-b]').forEach(x=>x.onclick=run(async()=>{await api(base+'/predictions',{innings:slot.innings,over:slot.over,bucket:x.dataset.b});$('msg').textContent='Prediction saved'}));
+$('askf').onsubmit=run(async()=>{$('answer').textContent='Checking the data…';$('answer').textContent=(await api(base+'/ask',{question:$('question').value})).answer});
+$('chatf').onsubmit=run(async()=>{await api(base+'/chat',{text:$('text').value});$('text').value=''});
+run(async()=>{seq=Math.max(0,(await api('/api/matches')).matches[0].seq-30);(await api(base+'/chat')).messages.forEach(m=>$('chat').append(li(`${m.name}: ${m.text}`)));await board();connect()})({preventDefault(){}});
+</script>
