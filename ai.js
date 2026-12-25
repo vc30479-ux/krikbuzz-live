@@ -11,9 +11,12 @@ async function llm(system, user) {
     return (await r.json()).choices?.[0]?.message?.content?.trim() || null;
   } catch { return null; }
 }
+let lastAiLine = 0; // free LLM plans have a small daily cap
 export async function commentary(b) {
   const what = b.wicket ? 'wicket' : b.extra || `${b.batRuns} run(s)`;
-  const text = await llm('Write one short cricket commentary line using only the facts given. Use no digits and invent no shot, fielder or statistic.',
+  const useAi = Date.now() - lastAiLine > 30 * 60 * 1000;
+  if (useAi) lastAiLine = Date.now();
+  const text = useAi && await llm('Write one short cricket commentary line using only the facts given. Use no digits and invent no shot, fielder or statistic.',
     JSON.stringify({ batter: b.batter.replace(/ \d+$/, ''), outcome: what }));
   return text && !/\d/.test(text) ? text : `${b.bowler} to ${b.batter}: ${what}.`;
 }
